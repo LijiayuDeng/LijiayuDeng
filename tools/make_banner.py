@@ -1,60 +1,134 @@
-"""Banner of the profile README, light and dark: name, one line on the work, affiliation, and a quiet dot texture.
+"""Banner of the profile README.
 
-Run from the repository root:  python3 tools/make_banner.py [variant] [output directory]
-    variant            "dots" (default: dot texture fading in from the right) or "ribbon" (two rows of red and blue cells)
-    output directory   default: assets  (files banner_light.svg and banner_dark.svg)
+Run from the repository root:  python3 tools/make_banner.py [output directory]
+    writes banner_light.svg and banner_dark.svg (default directory: assets); the two differ only in the border.
+    FRAME=<seconds> in the environment freezes the animation at that time (for checking a still).
+
+Drawing: eight bursts with 0, 1, 2, 3, 5, 8, 13 and 21 dots around a ring. Short pulses run along the spokes from the
+dots to the ring, and the lit part of the ring is LIT_MAX * n / (n + HALF) of a full turn for n dots, so it grows with
+n, levels off and never closes; a ring with no dots stays dark and turns slowly.
 """
+import math
+import os
 import random
 import sys
 
-THEMES = {"light": dict(bg="#f6f8fa", line="#d0d7de", ink="#1f2328", ink2="#59636e", accent="#0969da",
-                        down="#0969da", up="#cf222e", empty="#e1e6eb", dot="#8c959f"),
-          "dark": dict(bg="#0d1117", line="#30363d", ink="#f0f6fc", ink2="#9198a1", accent="#4493f8",
-                       down="#4493f8", up="#f85149", empty="#1b222b", dot="#6e7681")}
+W, H = 1200, 320
+LIT_MAX, HALF = 0.62, 2.2
+HUB = 12.5
 FONT = 'font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif"'
 ALT = "Lijiayu Deng: machine learning for biology. The Australian National University."
-W = 1200
+BURSTS = [(0, 536, 258), (1, 588, 92), (2, 656, 218), (3, 730, 88), (5, 814, 228), (8, 906, 94), (13, 992, 224),
+          (21, 1094, 106)]                                   # (dots, centre x, centre y)
+CYAN, VIOLET, PINK, ROSE = "#7dd3fc", "#818cf8", "#f472b6", "#fbcfe8"
+FRAME = float(os.environ["FRAME"]) if "FRAME" in os.environ else None
 
 
-def text(t, y):
-    return [f'<text x="60" y="{y}" {FONT} font-size="56" font-weight="700" fill="{t["ink"]}" letter-spacing="-0.6">Lijiayu Deng</text>',
-            f'<text x="62" y="{y + 42}" {FONT} font-size="23" font-weight="500" fill="{t["accent"]}">Machine learning for biology</text>',
-            f'<text x="62" y="{y + 76}" {FONT} font-size="17" fill="{t["ink2"]}">The Australian National University · Canberra</text>']
+def delay(d):
+    """Inline animation delay; with FRAME set, the delay that shows the still at that time."""
+    return f'animation-delay:{d - FRAME if FRAME is not None else d:.2f}s'
 
 
-def frame(t, H, body):
-    return "\n".join([f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" role="img" aria-label="{ALT}">',
-                      f'<rect x="0.5" y="0.5" width="{W - 1}" height="{H - 1}" rx="14" fill="{t["bg"]}" stroke="{t["line"]}"/>']
-                     + body + ['</svg>'])
+def reach(n):
+    return 30 + 7.6 * math.sqrt(n)
 
 
-def dots(t):
-    H, pitch, r, b = 210, 22, 2.6, []
-    cols, rows = 26, 7
-    x1, y0 = W - 60, (H - (rows - 1) * pitch) / 2
-    for c in range(cols):
-        fade = (c / (cols - 1)) ** 1.6                      # 0 at the left end of the texture, 1 at the right edge
-        for r_ in range(rows):
-            b.append(f'<circle cx="{x1 - (cols - 1 - c) * pitch:.0f}" cy="{y0 + r_ * pitch:.0f}" r="{r}" fill="{t["dot"]}" opacity="{0.75 * fade:.2f}"/>')
-    return frame(t, H, b + text(t, 98))
+def burst(k, n, cx, cy, rnd):
+    defs, spokes, pulses, links, dots, glows = [], [], [], [], [], []
+    R = reach(n)
+    a0 = rnd.uniform(0, 2 * math.pi)
+    pts = []
+    for i in range(n):
+        jit = 0.20 if 3 < n < 13 else 0.10            # few or many dots: keep them evenly spread
+        a = a0 + 2 * math.pi * (i + rnd.uniform(-jit, jit)) / n
+        if n >= 13:                                  # two tiers, so that many dots do not crowd one circle
+            r = R * (rnd.uniform(0.98, 1.08) if i % 2 == 0 else rnd.uniform(0.70, 0.80))
+        else:
+            r = R * (rnd.uniform(0.90, 1.06) if n <= 3 else rnd.uniform(0.78, 1.06))
+        pts.append((cx + r * math.cos(a), cy + r * math.sin(a)))
+    if n:
+        defs.append(f'<radialGradient id="g{k}" gradientUnits="userSpaceOnUse" cx="{cx}" cy="{cy}" r="{R * 1.08:.0f}">'
+                    f'<stop offset="0.15" stop-color="{PINK}"/><stop offset="0.55" stop-color="{VIOLET}"/>'
+                    f'<stop offset="1" stop-color="{CYAN}"/></radialGradient>')
+    for i, (x, y) in enumerate(pts):
+        d = math.hypot(x - cx, y - cy)
+        ex, ey = cx + (x - cx) * (HUB + 3) / d, cy + (y - cy) * (HUB + 3) / d          # stop short of the ring
+        spokes.append(f'<line x1="{x:.1f}" y1="{y:.1f}" x2="{ex:.1f}" y2="{ey:.1f}" stroke="url(#g{k})" stroke-width="1.2" opacity="0.58"/>')
+        dl = delay(-rnd.uniform(0, 3.4))
+        pulses.append(f'<line class="p t" x1="{x:.1f}" y1="{y:.1f}" x2="{ex:.1f}" y2="{ey:.1f}" style="{dl}"/>')
+        pulses.append(f'<line class="p" x1="{x:.1f}" y1="{y:.1f}" x2="{ex:.1f}" y2="{ey:.1f}" style="{dl}"/>')
+        if n >= 3:                                   # neighbouring dots of a burst are linked
+            x2, y2 = pts[(i + 1) % n]
+            links.append(f'<line x1="{x:.1f}" y1="{y:.1f}" x2="{x2:.1f}" y2="{y2:.1f}" stroke="{VIOLET}" stroke-width="0.9" opacity="0.26"/>')
+        rr = rnd.uniform(3.4, 4.4)
+        dots.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{rr:.1f}" fill="{CYAN}"/>')
+        glows.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{rr + 2.5:.1f}" fill="{CYAN}" opacity="0.55"/>')
+    s = LIT_MAX * n / (n + HALF)                      # lit share of the ring
+    circ = 2 * math.pi * HUB
+    if n == 0:                                       # no dots: a dark, slowly turning dashed ring
+        dots.append(f'<circle class="q" cx="{cx}" cy="{cy}" r="{HUB}" fill="none" stroke="{PINK}" stroke-width="1.6" '
+                    f'stroke-dasharray="{circ / 12:.2f} {circ / 12:.2f}" opacity="0.6" style="{delay(0)}"/>')
+        return defs, spokes, pulses, links, dots, glows
+    a = 2 * math.pi * s
+    arc = (f'M{cx} {cy - HUB} A{HUB} {HUB} 0 {int(s > 0.5)} 1 {cx + HUB * math.sin(a):.2f} {cy - HUB * math.cos(a):.2f}')
+    dots.append(f'<circle cx="{cx}" cy="{cy}" r="{HUB}" fill="#0f1535" stroke="{PINK}" stroke-width="1.5" stroke-opacity="0.34"/>')
+    glows.append(f'<path d="{arc}" fill="none" stroke="{PINK}" stroke-width="7" stroke-linecap="round" opacity="0.95"/>')
+    dots.append(f'<path class="a" d="{arc}" fill="none" stroke="{ROSE}" stroke-width="3.4" stroke-linecap="round" '
+                f'stroke-dasharray="{circ * s:.2f} 200" style="--l:{circ * s:.2f};{delay(0.25 + 0.16 * k)}"/>')
+    dots.append(f'<circle class="c" cx="{cx}" cy="{cy}" r="3.2" fill="{PINK}" opacity="{0.55 + 0.75 * s:.2f}" style="{delay(-rnd.uniform(0, 4))}"/>')
+    return defs, spokes, pulses, links, dots, glows
 
 
-def ribbon(t):
-    H, s, g, b = 236, 14, 4, []
-    rnd = random.Random(5)
-    cols = (W - 120 + g) // (s + g)
-    x0 = (W - (cols * (s + g) - g)) / 2
-    base = [rnd.choice((-1, 1)) * rnd.uniform(0.45, 1.0) if rnd.random() < 0.5 else 0.0 for _ in range(cols)]
-    for row in range(2):
-        for c, v in enumerate(base):
-            v = max(-1.0, min(1.0, v * rnd.uniform(0.8, 1.1)))
-            col, op = (t["empty"], 1.0) if abs(v) < 0.16 else (t["down"] if v < 0 else t["up"], 0.30 + 0.70 * abs(v))
-            b.append(f'<rect x="{x0 + c * (s + g):.0f}" y="{176 + row * (s + g)}" width="{s}" height="{s}" rx="4" fill="{col}" opacity="{op:.2f}"/>')
-    return frame(t, H, b + text(t, 86))
+def text():
+    """Three lines set to one width (textLength), so the block keeps its shape whatever font the viewer has."""
+    return [f'<text x="59" y="142" {FONT} font-size="66" font-weight="700" fill="#f8fafc" textLength="388" lengthAdjust="spacing">Lijiayu Deng</text>',
+            f'<text x="61" y="192" {FONT} font-size="29.5" font-weight="500" fill="url(#tag)" textLength="385" lengthAdjust="spacing">Machine learning for biology</text>',
+            f'<text x="62" y="229" {FONT} font-size="14" font-weight="600" fill="#93a1b8" textLength="384" lengthAdjust="spacing">THE AUSTRALIAN NATIONAL UNIVERSITY</text>']
 
 
-VARIANTS = {"dots": dots, "ribbon": ribbon}
-variant = sys.argv[1] if len(sys.argv) > 1 else "dots"
-outdir = sys.argv[2] if len(sys.argv) > 2 else "assets"
-for k, t in THEMES.items():
-    open(f"{outdir}/banner_{k}.svg", "w").write(VARIANTS[variant](t) + "\n")
+def banner(border):
+    rnd = random.Random(21)
+    parts = [burst(k, n, cx, cy, rnd) for k, (n, cx, cy) in enumerate(BURSTS)]
+    defs, spokes, pulses, links, dots, glows = (sum((p[i] for p in parts), []) for i in range(6))
+    threads = []                                      # faint threads between neighbouring bursts
+    for (_, x1, y1), (_, x2, y2) in zip(BURSTS, BURSTS[1:]):
+        mx, my = (x1 + x2) / 2 + rnd.uniform(-8, 8), (y1 + y2) / 2 + rnd.uniform(-14, 14)
+        threads.append(f'<path d="M{x1} {y1} Q{mx:.0f} {my:.0f} {x2} {y2}" fill="none" stroke="{VIOLET}" stroke-width="0.9" stroke-dasharray="1.5 6" stroke-linecap="round" opacity="0.42"/>')
+    specks = [f'<circle cx="{rnd.uniform(470, W - 16):.0f}" cy="{rnd.uniform(12, H - 12):.0f}" r="{rnd.uniform(0.6, 1.3):.1f}" fill="#c7d2fe" opacity="{rnd.uniform(0.10, 0.32):.2f}"/>'
+              for _ in range(80)]
+    paused = '*{animation-play-state:paused!important}' if FRAME is not None else ''
+    return "\n".join([
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" role="img" aria-label="{ALT}">',
+        '<style>',
+        '.p{stroke:#f0f9ff;stroke-width:2;stroke-linecap:round;stroke-dasharray:0 9 4 67;animation:flow 3.4s linear infinite}',
+        '.t{stroke:#bae6fd;stroke-width:1.6;stroke-dasharray:11 69;opacity:.45}',
+        '.a{animation:fill 1.8s cubic-bezier(.2,.7,.2,1) both}',
+        '.c{transform-box:fill-box;transform-origin:center;animation:breathe 4s ease-in-out infinite}',
+        '.q{animation:turn 16s linear infinite}',
+        '@keyframes flow{from{stroke-dashoffset:80}to{stroke-dashoffset:0}}',
+        '@keyframes fill{from{stroke-dashoffset:var(--l)}to{stroke-dashoffset:0}}',
+        '@keyframes breathe{0%,100%{transform:scale(1)}50%{transform:scale(1.35)}}',
+        f'@keyframes turn{{to{{stroke-dashoffset:-{2 * math.pi * HUB:.2f}}}}}',
+        '@media (prefers-reduced-motion:reduce){.p{animation:none;opacity:0}.a,.c,.q{animation:none}}',
+        paused,
+        '</style>',
+        '<defs>',
+        '<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0b1020"/><stop offset="0.55" stop-color="#111a3d"/><stop offset="1" stop-color="#0a2a3d"/></linearGradient>',
+        f'<radialGradient id="lift" gradientUnits="userSpaceOnUse" cx="{W - 200}" cy="40" r="560"><stop offset="0" stop-color="#3b4fd8" stop-opacity="0.30"/><stop offset="1" stop-color="#3b4fd8" stop-opacity="0"/></radialGradient>',
+        '<linearGradient id="tag" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#7dd3fc"/><stop offset="1" stop-color="#c4b5fd"/></linearGradient>',
+        '<filter id="glow" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="4"/></filter>',
+        f'<clipPath id="card"><rect width="{W}" height="{H}" rx="18"/></clipPath>',
+        *defs, '</defs>',
+        '<g clip-path="url(#card)">',
+        f'<rect width="{W}" height="{H}" fill="url(#bg)"/>', f'<rect width="{W}" height="{H}" fill="url(#lift)"/>',
+        *specks, *threads, *links, *spokes,
+        '<g filter="url(#glow)">', *glows, '</g>',
+        *pulses, *dots, *text(),
+        '</g>',
+        f'<rect x="0.5" y="0.5" width="{W - 1}" height="{H - 1}" rx="18" fill="none" stroke="{border}"/>',
+        '</svg>']) + "\n"
+
+
+outdir = sys.argv[1] if len(sys.argv) > 1 else "assets"
+open(f"{outdir}/banner_light.svg", "w").write(banner("#0b1020"))
+open(f"{outdir}/banner_dark.svg", "w").write(banner("#30363d"))
