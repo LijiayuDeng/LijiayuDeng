@@ -8,3 +8,7 @@ I am a Master (Advanced) student at The Australian National University, working 
 ### Publication
 
 **Li-Jia-Yu Deng**, Pei-Ran Lin, Luo-Tong Xie. EmbryoTempoFormer: clip-based developmental tempo inference from zebrafish brightfield time-lapse microscopy. *Artificial Intelligence in the Life Sciences* 9, 100170 (2026). [Paper](https://doi.org/10.1016/j.ailsci.2026.100170) · [Code](https://github.com/LijiayuDeng/embryo-tempoformer) · [Data](https://doi.org/10.5281/zenodo.18318139) · highlighted in [*Nucleic Acids Research*](https://doi.org/10.1093/nar/gkag1108)
+
+### Writing
+
+[Held Out](https://lijiayudeng.github.io/blog/): notes and opinions on machine learning, from detailed write-ups to short takes.
